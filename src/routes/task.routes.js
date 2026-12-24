@@ -58,7 +58,9 @@ const router = express.Router();
  *       201:
  *         description: Task created successfully.
  *       400:
- *         description: Invalid input or assignee not in project.
+ *         description: Validation error.
+ *       404:
+ *         description: Project not found, requester is not a project member, or assignee is not a project member.
  */
 router.post(
     "/projects/:projectId/tasks",
@@ -90,6 +92,7 @@ router.post(
  *         schema:
  *           type: integer
  *           default: 10
+ *           maximum: 50
  *       - in: query
  *         name: status
  *         schema:
@@ -101,18 +104,43 @@ router.post(
  *           type: string
  *           enum: [LOW, MEDIUM, HIGH]
  *       - in: query
+ *         name: assigneeId
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *       - in: query
+ *         name: dueDate
+ *         description: Filter tasks due on a specific date (ISO-8601 date or datetime).
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: dueDateFrom
+ *         description: Filter tasks due on or after this ISO-8601 date or datetime.
+ *         schema:
+ *           type: string
+ *       - in: query
+ *         name: dueDateTo
+ *         description: Filter tasks due on or before this ISO-8601 date or datetime.
+ *         schema:
+ *           type: string
+ *       - in: query
  *         name: sortBy
  *         schema:
  *           type: string
  *           enum: [createdAt, dueDate]
  *       - in: query
  *         name: sortOrder
+ *         description: Case-insensitive sort direction (ASC or DESC).
  *         schema:
  *           type: string
  *           enum: [ASC, DESC]
  *     responses:
  *       200:
  *         description: List of tasks retrieved.
+ *       400:
+ *         description: Validation error or invalid date range.
+ *       404:
+ *         description: Project not found or requester is not a member.
  */
 router.get(
     "/projects/:projectId/tasks",
@@ -154,15 +182,18 @@ router.get(
  *               dueDate:
  *                 type: string
  *                 format: date-time
+ *                 nullable: true
  *               assigneeId:
  *                 type: string
+ *                 format: uuid
+ *                 nullable: true
  *     responses:
  *       200:
  *         description: Task updated successfully.
- *       403:
- *         description: Forbidden (Not a project member).
+ *       400:
+ *         description: Validation error.
  *       404:
- *         description: Task not found.
+ *         description: Task not found, requester is not a project member, or assignee is not a project member.
  */
 router.patch(
     "/tasks/:taskId",

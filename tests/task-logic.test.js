@@ -7,6 +7,7 @@ describe("Task Business Logic & Authorization", () => {
     let projectId;
     let taskId;
     let memberId;
+    let outsiderId;
 
     const ownerUser = {
         name: "Logic Owner",
@@ -17,6 +18,12 @@ describe("Task Business Logic & Authorization", () => {
     const memberUser = {
         name: "Logic Member",
         email: "logicmember@example.com",
+        password: "Password123!"
+    };
+
+    const outsiderUser = {
+        name: "Logic Outsider",
+        email: "logicoutsider@example.com",
         password: "Password123!"
     };
 
@@ -36,6 +43,10 @@ describe("Task Business Logic & Authorization", () => {
         });
         memberToken = memberLogin.body.data.token;
         memberId = memberLogin.body.data.user.id;
+
+        // 2b. Register Outsider (not added to the project)
+        const outsiderRegister = await request(app).post("/api/auth/register").send(outsiderUser);
+        outsiderId = outsiderRegister.body.data.id;
 
         // 3. Create Project
         const projectRes = await request(app)
@@ -104,14 +115,63 @@ describe("Task Business Logic & Authorization", () => {
         expect(response.body.data.completedAt).toBeNull();
     });
 
-    // --- 2. FILTERING & PAGINATION ---
+    // --- 2. ASSIGNEE VALIDATION & NULL CLEARING ---
+
+    it("should reject creating a task assigned to a non-member", async () => {
+        const response = await request(app)
+            .post(`/api/projects/${projectId}/tasks`)
+            .set("Authorization", `Bearer ${ownerToken}`)
+            .send({
+                title: "Invalid Assignee Task",
+                assigneeId: outsiderId
+            });
+
+        expect(response.statusCode).toBe(404);
+        expect(response.body.success).toBe(false);
+        expect(response.body.error.code).toBe("ASSIGNEE_NOT_MEMBER");
+    });
+
+    it("should reject updating a task to assign a non-member", async () => {
+        const response = await request(app)
+            .patch(`/api/tasks/${taskId}`)
+            .set("Authorization", `Bearer ${ownerToken}`)
+            .send({ assigneeId: outsiderId });
+
+        expect(response.statusCode).toBe(404);
+        expect(response.body.success).toBe(false);
+        expect(response.body.error.code).toBe("ASSIGNEE_NOT_MEMBER");
+    });
+
+    it("should allow clearing dueDate and assigneeId by passing null", async () => {
+        await request(app)
+            .patch(`/api/tasks/${taskId}`)
+            .set("Authorization", `Bearer ${ownerToken}`)
+            .send({ dueDate: "2026-12-10T10:00:00.000Z" });
+
+        const response = await request(app)
+            .patch(`/api/tasks/${taskId}`)
+            .set("Authorization", `Bearer ${ownerToken}`)
+            .send({ dueDate: null, assigneeId: null });
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body.data.dueDate).toBeNull();
+        expect(response.body.data.assigneeId).toBeNull();
+    });
+
+    // --- 3. FILTERING, SORTING & PAGINATION ---
 
     it("should filter tasks by status", async () => {
         // Create a new TODO task so we have one IN_PROGRESS and one TODO
         await request(app)
             .post(`/api/projects/${projectId}/tasks`)
             .set("Authorization", `Bearer ${ownerToken}`)
-            .send({ title: "Second Task", status: "TODO" });
+            .send({
+                title: "Second Task",
+                status: "TODO",
+                priority: "HIGH",
+                assigneeId: memberId,
+                dueDate: "2026-12-15T12:00:00.000Z"
+            });
 
         const response = await request(app)
             .get(`/api/projects/${projectId}/tasks?status=TODO`)
@@ -123,7 +183,63 @@ describe("Task Business Logic & Authorization", () => {
         expect(response.body.data.tasks[0].title).toBe("Second Task");
     });
 
-    // --- 3. DELETION AUTHORIZATION ---
+    it("should filter tasks by priority and assignee", async () => {
+        const response = await request(app)
+            .get(`/api/projects/${projectId}/tasks?priority=HIGH&assigneeId=${memberId}`)
+            .set("Authorization", `Bearer ${ownerToken}`);
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body.data.tasks.length).toBe(1);
+        expect(response.body.data.tasks[0].title).toBe("Second Task");
+    });
+
+    it("should filter tasks by dueDate range and single ISO datetime dueDate", async () => {
+        await request(app)
+            .post(`/api/projects/${projectId}/tasks`)
+            .set("Authorization", `Bearer ${ownerToken}`)
+            .send({
+                title: "Later Task",
+                status: "TODO",
+                priority: "LOW",
+                dueDate: "2026-12-25T15:30:00.000Z"
+            });
+
+        const rangeRes = await request(app)
+            .get(`/api/projects/${projectId}/tasks?dueDateFrom=2026-12-10&dueDateTo=2026-12-20&sortBy=dueDate&sortOrder=asc`)
+            .set("Authorization", `Bearer ${ownerToken}`);
+
+        expect(rangeRes.statusCode).toBe(200);
+        expect(rangeRes.body.data.tasks.length).toBe(1);
+        expect(rangeRes.body.data.tasks[0].title).toBe("Second Task");
+
+        const singleDayIsoRes = await request(app)
+            .get(`/api/projects/${projectId}/tasks?dueDate=2026-12-25T08:00:00.000Z`)
+            .set("Authorization", `Bearer ${ownerToken}`);
+
+        expect(singleDayIsoRes.statusCode).toBe(200);
+        expect(singleDayIsoRes.body.data.tasks.length).toBe(1);
+        expect(singleDayIsoRes.body.data.tasks[0].title).toBe("Later Task");
+    });
+
+    it("should reject an inverted dueDate range", async () => {
+        const response = await request(app)
+            .get(`/api/projects/${projectId}/tasks?dueDateFrom=2026-12-20&dueDateTo=2026-12-10`)
+            .set("Authorization", `Bearer ${ownerToken}`);
+
+        expect(response.statusCode).toBe(400);
+        expect(response.body.error.code).toBe("INVALID_DATE_RANGE");
+    });
+
+    it("should reject pagination limit above 50", async () => {
+        const response = await request(app)
+            .get(`/api/projects/${projectId}/tasks?limit=51`)
+            .set("Authorization", `Bearer ${ownerToken}`);
+
+        expect(response.statusCode).toBe(400);
+        expect(response.body.error.code).toBe("VALIDATION_ERROR");
+    });
+
+    // --- 4. DELETION AUTHORIZATION ---
 
     it("should prevent a regular member from deleting the task", async () => {
         // The member tries to delete the task created by the owner

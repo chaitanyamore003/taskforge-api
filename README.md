@@ -32,11 +32,12 @@ Built with Node.js, Express.js, PostgreSQL, and Prisma, it provides secure authe
 - Enforce task ownership and project membership rules.
 
 ### 🔍 Advanced Task Querying
-- Pagination and configurable page limits.
+- Pagination and configurable page limits (default `10`, max `50`).
 - Filter tasks by status.
 - Filter tasks by priority.
 - Filter tasks by assignee.
-- Sort tasks using supported fields and sort directions.
+- Filter tasks by specific due date or due date range (`dueDateFrom` / `dueDateTo`).
+- Sort tasks by `createdAt` or `dueDate` (`ASC` / `DESC`, case-insensitive).
 
 ### 📊 Project Analytics
 - Project-level task summaries.
@@ -78,11 +79,12 @@ TaskForge/
 │
 ├── src/
 │   ├── config/
+│   │   ├── prisma.js
 │   │   └── swagger.js
 │   │
 │   ├── controllers/
 │   │
-│   ├── middleware/
+│   ├── middlewares/
 │   │
 │   ├── routes/
 │   │
@@ -92,16 +94,21 @@ TaskForge/
 │   │
 │   ├── utils/
 │   │
-│   └── app.js
+│   ├── app.js
+│   └── server.js
 │
 ├── prisma/
+│   ├── migrations/
 │   └── schema.prisma
 │
 ├── tests/
 │
 ├── .env.example
 ├── .gitignore
+├── AI_USAGE.md
+├── jest.config.js
 ├── package.json
+├── prisma7.config.ts
 └── README.md
 ```
 
@@ -138,6 +145,7 @@ Create a `.env` file in the root directory.
 
 ```env
 PORT=3000
+CLIENT_URL=http://localhost:3000
 
 DATABASE_URL="your-postgresql-connection-string"
 
@@ -145,7 +153,15 @@ JWT_SECRET_KEY="your-secret-key"
 JWT_EXPIRES_IN="1d"
 ```
 
-Refer to `.env.example` for the complete configuration.
+| Variable | Required | Description |
+|---|---|---|
+| `PORT` | No | Server port (defaults to `3000`). |
+| `CLIENT_URL` | No | Allowed CORS origin for browser clients (e.g., `http://localhost:3000`). |
+| `DATABASE_URL` | Yes | PostgreSQL connection string (local PostgreSQL or Supabase). |
+| `JWT_SECRET_KEY` | Yes | Secret used to sign and verify JWT access tokens. |
+| `JWT_EXPIRES_IN` | Yes | JWT expiration duration (e.g., `1d`). |
+
+Refer to `.env.example` for the complete template.
 
 ### 4. Generate Prisma Client
 
@@ -154,6 +170,16 @@ npx prisma generate
 ```
 
 ### 5. Run Database Migrations
+
+This project uses Prisma 7 with `prisma7.config.ts` (automatically loaded by Prisma CLI).
+
+For a clean reproducible setup:
+
+```bash
+npx prisma migrate deploy
+```
+
+For local development when modifying `prisma/schema.prisma`:
 
 ```bash
 npx prisma migrate dev
@@ -209,20 +235,40 @@ All endpoints are organized under the `/api` prefix.
 The task listing endpoint supports advanced querying:
 
 ```http
-GET /api/projects/:projectId/tasks?page=1&limit=10&status=TODO&priority=HIGH&assigneeId=USER_ID&sortBy=createdAt&sortOrder=desc
+GET /api/projects/:projectId/tasks?page=1&limit=10&status=TODO&priority=HIGH&assigneeId=USER_ID&dueDateFrom=2026-12-01&dueDateTo=2026-12-31&sortBy=createdAt&sortOrder=DESC
 ```
 
 Supported parameters:
 
 | Parameter | Description |
 |---|---|
-| `page` | Page number |
-| `limit` | Number of records per page |
-| `status` | Filter by task status |
-| `priority` | Filter by task priority |
-| `assigneeId` | Filter by assigned user |
-| `sortBy` | Field used for sorting |
-| `sortOrder` | Sorting direction (`asc` / `desc`) |
+| `page` | Page number (integer `>= 1`, default: `1`). |
+| `limit` | Number of records per page (integer `1`–`50`, default: `10`). |
+| `status` | Filter by task status (`TODO`, `IN_PROGRESS`, `DONE`). |
+| `priority` | Filter by task priority (`LOW`, `MEDIUM`, `HIGH`). |
+| `assigneeId` | Filter by assigned user UUID. |
+| `dueDate` | Filter tasks due on a specific UTC date (ISO-8601 date or datetime). |
+| `dueDateFrom` | Filter tasks due on or after this ISO-8601 date or datetime. |
+| `dueDateTo` | Filter tasks due on or before this ISO-8601 date or datetime. |
+| `sortBy` | Field used for sorting (`createdAt` or `dueDate`, default: `createdAt`). |
+| `sortOrder` | Sorting direction (`ASC` or `DESC`, case-insensitive, default: `DESC`). |
+
+### Error Response Format
+
+All error responses return a consistent JSON shape containing both a structured `error` object and top-level fields:
+
+```json
+{
+  "success": false,
+  "message": "Assignee is not a member of this project",
+  "error": {
+    "code": "ASSIGNEE_NOT_MEMBER",
+    "message": "Assignee is not a member of this project"
+  }
+}
+```
+
+Validation errors (`400`) also include an `errors` array detailing each invalid field and message.
 
 ---
 
@@ -254,13 +300,9 @@ Run the complete test suite:
 npm test
 ```
 
-Run tests in watch mode (if configured):
+> **Note:** The Jest setup ([`tests/setup.js`](tests/setup.js)) clears all `Task`, `ProjectMember`, `Project`, and `User` rows in the database configured by `DATABASE_URL` before and after the suite runs. Always point `DATABASE_URL` to a dedicated development/test database when running tests.
 
-```bash
-npm run test:watch
-```
-
-The test suite covers API functionality, authentication, authorization, validation, and edge cases.
+The test suite covers health checks, registration, duplicate email rejection, login success/failure, task creation and validation, invalid assignee rejection, null field clearing, `completedAt` lifecycle transitions, filtering (status, priority, assignee, due date and due date range), sorting, pagination limits, project summary analytics, authorization rules, and error handling (missing token, invalid UUID, invalid pagination, malformed JSON).
 
 ---
 
@@ -272,6 +314,28 @@ TaskForge implements role-based access control to ensure that project resources 
 - **Project Members:** Collaborate on projects and perform permitted task operations.
 
 Access to protected resources requires a valid JWT.
+
+---
+
+## 📌 Assumptions
+
+- **API Prefix:** All REST endpoints are mounted under `/api` (e.g., `/api/auth/register`, `/api/projects`) to separate API routes from documentation (`/api-docs`).
+- **Past Due Dates:** Past due dates are **allowed** on task creation and updates so teams can backfill, log, or track overdue tasks. Due dates must still be valid strict ISO-8601 dates or datetimes.
+- **Optional Task Fields:** `priority` (defaults to `MEDIUM`), `status` (defaults to `TODO`), `description`, `dueDate`, and `assigneeId` are optional on creation so tasks can be captured quickly and refined later via `PATCH`.
+- **Clearing Optional Fields:** Sending `null` for `description`, `dueDate`, or `assigneeId` in `PATCH /api/tasks/:taskId` clears the value.
+- **Anti-Enumeration Status Codes:** Non-members accessing a project, its tasks, or its summary — and non-owners attempting owner-only project actions — receive `404 Not Found` instead of `403 Forbidden` to avoid leaking whether a project ID exists. Assigning a task to a non-member returns `404` with `error.code: "ASSIGNEE_NOT_MEMBER"`. Unauthorized task deletion (by a non-owner, non-creator project member) returns `403 Forbidden`.
+- **Password Policy:** Minimum 8 characters (matching the assignment baseline); emails are trimmed and compared case-insensitively.
+- **Date Filtering Timezone:** Date-only filters (`YYYY-MM-DD`) for `dueDate`, `dueDateFrom`, and `dueDateTo` are evaluated as UTC day boundaries (`00:00:00.000Z` to `23:59:59.999Z`).
+
+---
+
+## ⚠️ Known Limitations
+
+- **Single Database for Dev/Tests:** `tests/setup.js` reads `DATABASE_URL` directly from `.env` and wipes all tables before and after running tests rather than using a separate `TEST_DATABASE_URL`.
+- **No Refresh Tokens / Revocation / Rate Limiting:** Authentication uses stateless JWTs only; there is no token blacklist, refresh token flow, or request rate limiting.
+- **No Audit Log or Notifications:** Task updates overwrite fields directly without keeping a change history table or sending notifications.
+- **No Secondary Task Indexes:** Only the primary keys and unique `User.email` index are defined; adding composite indexes on `Task(projectId, status)`, `Task(projectId, priority)`, and `Task(projectId, dueDate)` would improve query performance at larger scale.
+- **No Containerization / CI Pipeline Yet:** Docker Compose and a GitHub Actions workflow are not currently included.
 
 ---
 

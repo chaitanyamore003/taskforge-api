@@ -10,7 +10,7 @@ const createTaskValidator = [
         .withMessage("Task title is required"),
     // Validate the optional task description.
     body("description")
-        .optional()
+        .optional({ values: "null" })
         .isString()
         .withMessage("Task description must be a string")
         .trim(),
@@ -26,12 +26,12 @@ const createTaskValidator = [
         .withMessage("Status must be TODO, IN_PROGRESS, or DONE"),
     // Validate the optional task due date.
     body("dueDate")
-        .optional()
-        .isISO8601()
+        .optional({ values: "null" })
+        .isISO8601({ strict: true })
         .withMessage("Due date must be a valid ISO 8601 date"),
     // Validate the optional task assignee ID.
     body("assigneeId")
-        .optional()
+        .optional({ values: "null" })
         .isUUID()
         .withMessage("Assignee ID must be a valid UUID"),
 ];
@@ -65,19 +65,30 @@ const getTasksValidator = [
         .optional()
         .isUUID()
         .withMessage("Assignee ID must be a valid UUID"),
-    // Validate the optional dueDate query parameter.
+    // Validate the optional dueDate query parameter (single-day filter).
     query("dueDate")
         .optional()
-        .isISO8601()
+        .isISO8601({ strict: true })
         .withMessage("Due date must be a valid ISO 8601 date"),
+    // Validate the optional dueDateFrom query parameter (range start).
+    query("dueDateFrom")
+        .optional()
+        .isISO8601({ strict: true })
+        .withMessage("dueDateFrom must be a valid ISO 8601 date"),
+    // Validate the optional dueDateTo query parameter (range end).
+    query("dueDateTo")
+        .optional()
+        .isISO8601({ strict: true })
+        .withMessage("dueDateTo must be a valid ISO 8601 date"),
     // Validate the optional sortBy query parameter.
     query("sortBy")
         .optional()
         .isIn(["createdAt", "dueDate"])
         .withMessage("sortBy must be createdAt or dueDate"),
-    // Validate the optional sortOrder query parameter.
+    // Validate the optional sortOrder query parameter (case-insensitive).
     query("sortOrder")
         .optional()
+        .customSanitizer((value) => (typeof value === "string" ? value.trim().toUpperCase() : value))
         .isIn(["ASC", "DESC"])
         .withMessage("sortOrder must be ASC or DESC"),
 ];
@@ -93,9 +104,10 @@ const updateTaskValidator = [
         .withMessage("Title must not be empty"),
 
     body("description")
-        .optional()
+        .optional({ values: "null" })
         .isString()
-        .withMessage("Description must be a string"),
+        .withMessage("Description must be a string")
+        .trim(),
 
     body("status")
         .optional()
@@ -107,15 +119,15 @@ const updateTaskValidator = [
         .isIn(["LOW", "MEDIUM", "HIGH"])
         .withMessage("Invalid task priority"),
 
-    // Validate the optional task due date.
+    // Validate the optional task due date (null clears the due date).
     body("dueDate")
-        .optional()
-        .isISO8601()
+        .optional({ values: "null" })
+        .isISO8601({ strict: true })
         .withMessage("Due date must be a valid ISO 8601 date"),
 
-    // Validate the optional task assignee ID.
+    // Validate the optional task assignee ID (null unassigns the task).
     body("assigneeId")
-        .optional()
+        .optional({ values: "null" })
         .isUUID()
         .withMessage("Assignee ID must be a valid UUID"),
 ];

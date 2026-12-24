@@ -117,12 +117,14 @@ router.get(
  *                 type: string
  *                 example: member@example.com
  *     responses:
- *       200:
+ *       201:
  *         description: Member added successfully.
- *       403:
- *         description: Forbidden (Only the owner can add members).
+ *       400:
+ *         description: Validation error.
  *       404:
- *         description: User or project not found.
+ *         description: Project not found, requester is not the owner, or user is not registered.
+ *       409:
+ *         description: Member is already associated with this project.
  */
 router.post(
     "/:projectId/members",
@@ -147,10 +149,8 @@ router.post(
  *     responses:
  *       200:
  *         description: Project deleted successfully.
- *       403:
- *         description: Forbidden (Only the owner can delete).
  *       404:
- *         description: Project not found.
+ *         description: Project not found or requester is not the owner.
  */
 router.delete(
     "/:projectId",

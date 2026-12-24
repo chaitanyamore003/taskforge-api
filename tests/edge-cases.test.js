@@ -30,6 +30,7 @@ describe("Edge Cases & Error Handling", () => {
         const response = await request(app).get("/api/projects");
         expect(response.statusCode).toBe(401);
         expect(response.body.success).toBe(false);
+        expect(response.body.error.code).toBe("UNAUTHORIZED");
     });
 
     it("should handle invalid UUIDs gracefully without crashing", async () => {
@@ -53,6 +54,18 @@ describe("Edge Cases & Error Handling", () => {
         // Your express-validator should reject this with a 400,
         // OR your service should fallback to defaults (200).
         // It should NOT crash the server (500).
-        expect(response.statusCode).not.toBe(500);
+        expect(response.statusCode).toBe(400);
+        expect(response.body.error.code).toBe("VALIDATION_ERROR");
+    });
+
+    it("should return 400 for malformed JSON payloads", async () => {
+        const response = await request(app)
+            .post("/api/auth/login")
+            .set("Content-Type", "application/json")
+            .send('{"email": "broken"');
+
+        expect(response.statusCode).toBe(400);
+        expect(response.body.success).toBe(false);
+        expect(response.body.error.code).toBe("INVALID_JSON");
     });
 });

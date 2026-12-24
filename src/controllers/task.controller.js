@@ -41,6 +41,8 @@ const getTasks = async (req, res) => {
         priority,
         assigneeId,
         dueDate,
+        dueDateFrom,
+        dueDateTo,
         sortBy,
         sortOrder,
     } = req.query;
@@ -61,6 +63,8 @@ const getTasks = async (req, res) => {
         priority,
         assigneeId,
         dueDate,
+        dueDateFrom,
+        dueDateTo,
         sortBy,
         sortOrder,
     });

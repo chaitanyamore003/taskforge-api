@@ -2,7 +2,6 @@
 const express = require("express");
 const cors = require("cors");
 const helmet = require("helmet");
-const morgan = require("morgan");
 const swaggerUi = require("swagger-ui-express");
 
 //local imports
@@ -47,9 +46,14 @@ app.use("/api-docs", swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 
 // Handle requests that don't match any registered route.
 app.use((req, res, next) => {
+    const message = `Route not found: ${req.originalUrl}`;
     res.status(404).json({
         success: false,
-        message: `Route not found: ${req.originalUrl}`,
+        message,
+        error: {
+            code: "NOT_FOUND",
+            message,
+        },
     });
 });
 
