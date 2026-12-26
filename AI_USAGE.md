@@ -4,10 +4,12 @@
 I used ChatGPT during initial development and Antigravity (AI coding assistant) during the final alignment review as coding assistants, mentors, and code reviewers for TaskForge. I did not rely on AI to blindly generate the entire project; instead, I used it to learn, debug, verify requirements, and refine features step-by-step.
 
 ## Tools Used
+- **OpenAI Codex:** Compared the assignment with the implementation, checked Prisma and the automated tests, corrected the Node.js prerequisite and removed an unused runtime import of the development dependency Morgan. Codex also helped edit the recorded demo, time subtitles, reduce noise and mix original background music generated with Sound.
 - **ChatGPT:** Used during initial design and feature implementation.
 - **Antigravity:** Used for auditing the codebase against the assignment handoff, fixing validation/filtering edge cases, aligning Swagger/README docs, and expanding automated tests.
 
 ## Example Prompts & Use Cases
+- **Submission review:** Codex ran a clean dependency install, applied the migration to temporary PostgreSQL, ran Jest and checked the API with local HTTP requests. The demo includes formatted excerpts from that separate run, with credentials omitted, and on-screen notes about access control and completion tracking.
 - **Architecture & Schema Review:** *"Review a Prisma schema for User, Project, ProjectMember (with OWNER/MEMBER roles), and Task with cascade/restrict delete rules and completedAt tracking."*
 - **Task Transition Logic:** *"How should completedAt behave on PATCH updates when a task moves into DONE, stays DONE while editing the title, or is reopened to IN_PROGRESS?"*
 - **Test Setup & Edge Cases:** *"Help set up Jest + Supertest with Prisma cleanup and review what edge cases are missing for filtering, authorization, and validation."*
