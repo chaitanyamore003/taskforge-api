@@ -28,6 +28,7 @@
     "swagger-ui-express": "^5.0.1"
   },
   "devDependencies": {
+    "embedded-postgres": "18.7.0-beta.19",
     "jest": "^30.5.2",
     "morgan": "^1.12.1",
     "nodemon": "^3.1.14",

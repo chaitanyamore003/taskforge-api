@@ -1,31 +1,38 @@
-const path = require("path");
-const dotenv = require("dotenv");
+const { randomUUID } = require("node:crypto");
+const { readdirSync, readFileSync } = require("node:fs");
+const { join } = require("node:path");
+const { Client } = require("pg");
 
-// 1. Load environment variables FIRST
-dotenv.config({
-    path: path.resolve(__dirname, "../.env"),
-    quiet: true
-});
-
-// 2. Import Prisma
+// Each suite gets a fresh database in Jest's temporary PostgreSQL cluster.
+const adminUrl = new URL(process.env.TASKFORGE_JEST_URL);
+if (adminUrl.hostname !== "127.0.0.1") throw new Error("Expected local Jest database");
+const database = "test_" + randomUUID().replaceAll("-", "");
+process.env.DATABASE_URL = new URL("/" + database, adminUrl).href;
+process.env.JWT_SECRET_KEY = randomUUID();
+process.env.JWT_EXPIRES_IN = "1h";
 const prisma = require("../src/config/prisma");
 
-// 3. Function to clean the database
-const cleanDatabase = async () => {
-    // Must delete in this order to satisfy Foreign Keys
-    await prisma.task.deleteMany();
-    await prisma.projectMember.deleteMany();
-    await prisma.project.deleteMany();
-    await prisma.user.deleteMany();
-};
-
-// Run cleanup before all tests start
 beforeAll(async () => {
-    await cleanDatabase();
+  const admin = new Client({ connectionString: adminUrl.href });
+  await admin.connect();
+  try {
+    await admin.query(`CREATE DATABASE ${database}`);
+  } finally {
+    await admin.end();
+  }
+
+  const client = new Client({ connectionString: process.env.DATABASE_URL });
+  await client.connect();
+  try {
+    const migrations = join(__dirname, "../prisma/migrations");
+    for (const entry of readdirSync(migrations, { withFileTypes: true })) {
+      if (entry.isDirectory()) {
+        await client.query(readFileSync(join(migrations, entry.name, "migration.sql"), "utf8"));
+      }
+    }
+  } finally {
+    await client.end();
+  }
 });
 
-// Run cleanup after all tests finish and disconnect Prisma
-afterAll(async () => {
-    await cleanDatabase();
-    await prisma.$disconnect();
-});
+afterAll(() => prisma.$disconnect());
